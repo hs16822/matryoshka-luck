@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Matryoshka Luck</title>
+<style>
+    /* --- 基礎設定 --- */
+    * { box-sizing: border-box; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+    
+    body {
+        margin: 0; padding: 0; height: 100vh; background: #0f172a; color: #fff;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+        overflow: hidden;
+    }
+
+    .header { width: 100%; padding: 20px; text-align: center; background: rgba(0,0,0,0.5); z-index: 20; }
+    .round-title { font-size: 3rem; font-weight: 900; margin: 0; color: #fbbf24; letter-spacing: 2px; }
+
+    .stage {
+        flex: 1; display: flex; align-items: center; justify-content: center; position: relative; width: 100%;
+    }
+
+    /* 娃娃主容器與不倒翁搖擺 (寬度調整為適合單一完整娃娃的大小) */
+    .doll-container {
+        position: relative; width: 180px; height: 260px; z-index: 10;
+        transform-origin: bottom center;
+        animation: sway 4s ease-in-out infinite;
+    }
+    .doll-container.paused { animation-play-state: paused; }
+
+    @keyframes sway {
+        0% { transform: rotate(0deg); }
+        25% { transform: rotate(-8deg); }
+        75% { transform: rotate(8deg); }
+        100% { transform: rotate(0deg); }
+    }
+
+    /* 裁切容器 - 負責包裝完整的 SVG */
+    .wrapper-box {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        display: flex; justify-content: center; align-items: center;
+        filter: drop-shadow(0 10px 15px rgba(0,0,0,0.5));
+        will-change: transform;
+    }
+
+    /* 裁切線 (從 50% 處切開，臉部在上方) */
+    .doll-top { clip-path: inset(0 0 50% 0); z-index: 3; transform-origin: center bottom; }
+    .doll-bottom { clip-path: inset(50% 0 0 0); z-index: 2; }
+
+    /* 內部物件 (小娃娃) */
+    .inner-obj {
+        position: absolute; top: 25%; left: 25%; width: 50%; height: 50%;
+        opacity: 0; transform: scale(0.5) translateY(20px); z-index: 1;
+        transition: transform 0.6s ease, opacity 0.6s ease;
+    }
+    
+    .empty-mark {
+        display: flex; align-items: center; justify-content: center; 
+        font-size: 6rem; color: #ef4444; font-weight: bold; text-shadow: 0 0 20px rgba(239, 68, 68, 0.8);
+        width: 100%; height: 100%;
+    }
+
+    /* --- 動畫狀態 --- */
+    .anim-open-lid .doll-top { animation: lidFlyAway 1.2s forwards cubic-bezier(0.25, 1, 0.5, 1); }
+    .anim-open-lid .inner-obj { opacity: 1; transform: scale(1) translateY(0); z-index: 4; }
+
+    @keyframes lidFlyAway {
+        0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+        30% { transform: translate(0, -100px) rotate(-10deg); opacity: 1; } 
+        100% { transform: translate(250px, 80px) rotate(90deg); opacity: 0; } 
+    }
+
+    .anim-grow { animation: growUp 0.6s forwards ease-in-out; }
+    @keyframes growUp {
+        0% { transform: scale(0.5) translateY(20%); }
+        100% { transform: scale(1) translateY(0); }
+    }
+
+    /* X光特效 */
+    .xray-scanner {
+        position: absolute; top: -20px; left: -10%; width: 120%; height: 12px;
+        background: #22c55e; box-shadow: 0 0 20px 10px rgba(34, 197, 94, 0.6);
+        border-radius: 10px; z-index: 20; opacity: 0; pointer-events: none;
+    }
+    
+    .anim-xray .doll-top, .anim-xray .doll-bottom { opacity: 0.3; filter: grayscale(100%); transition: 0.5s; }
+    .anim-xray .xray-scanner { opacity: 1; animation: scanMove 2s ease-in-out forwards; }
+    .anim-xray .inner-obj { opacity: 1; transform: scale(1) translateY(0); z-index: 4; filter: drop-shadow(0 0 15px #22c55e); }
+
+    @keyframes scanMove { 
+        0% { top: -20px; opacity: 0; } 
+        10% { opacity: 1; } 
+        90% { opacity: 1; } 
+        100% { top: 280px; opacity: 0; } 
+    }
+
+    /* 控制按鈕 */
+    .controls { width: 100%; padding: 30px; display: flex; gap: 20px; justify-content: center; background: #1e293b; z-index: 20; }
+    .btn { flex: 1; max-width: 320px; padding: 25px 0; font-size: 2.2rem; font-weight: 900; border: none; border-radius: 20px; cursor: pointer; color: white; transition: 0.1s; }
+    .btn:active { transform: scale(0.95); }
+    .btn-open { background: #ef4444; border-bottom: 8px solid #b91c1c; }
+    .btn-stop { background: #3b82f6; border-bottom: 8px solid #1d4ed8; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; border-bottom-width: 0; transform: translateY(8px); filter: grayscale(1); }
+
+    /* 結算畫面 */
+    .overlay {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.4s;
+    }
+    .overlay.show { opacity: 1; pointer-events: auto; }
+    .result-title { font-size: 6rem; font-weight: 900; margin: 0; text-shadow: 0 4px 10px rgba(0,0,0,0.5); text-align: center; letter-spacing: 5px;}
+    .result-desc { font-size: 2rem; margin: 20px 0 50px 0; color: #cbd5e1; text-align: center; font-weight: bold;}
+    .btn-next-round { padding: 20px 80px; font-size: 2.5rem; font-weight: 900; background: #fbbf24; color: #000; border: none; border-radius: 50px; cursor: pointer; box-shadow: 0 8px 0 #d97706; }
+    .btn-next-round:active { transform: translateY(8px); box-shadow: none; }
+    .win-text { color: #22c55e; }
+    .lose-text { color: #ef4444; }
+</style>
+</head>
+<body>
+
+<div class="header">
+    <h1 class="round-title">ROUND <span id="ui-round">1</span></h1>
+</div>
+
+<div class="stage">
+    <div class="doll-container" id="doll">
+        <div class="wrapper-box doll-top" id="doll-top"></div>
+        <div class="wrapper-box doll-bottom" id="doll-bottom"></div>
+        <div class="inner-obj" id="inner-content"></div>
+        <div class="xray-scanner" id="scanner"></div>
+    </div>
+</div>
+
+<div class="controls">
+    <button class="btn btn-open" id="btn-open">OPEN 🔓</button>
+    <button class="btn btn-stop" id="btn-stop">SCAN 🔍</button>
+</div>
+
+<div class="overlay" id="overlay">
+    <h1 class="result-title" id="result-title">WIN!</h1>
+    <div class="result-desc" id="result-desc">Perfect Guess!</div>
+    <button class="btn-next-round" id="btn-next">PLAY AGAIN</button>
+</div>
+
+<script>
+    // --- 🧹 已清理五官的 SVG (Faceless Version) ---
+    // 我移除了所有眼睛、嘴巴、腮紅、瞳孔的 path 和 circle，只保留基礎臉型和身體花紋。
+    const cleanedSVGPaths = `
+        <defs><style>.cls-1{fill:#dd2c00;}.cls-2{fill:#ffeb3b;}.cls-3{fill:#fff9c4;}.cls-4{fill:#ffc400;}.cls-5{fill:#ef9a9a;}.cls-6{fill:#fff2de;}.cls-10{fill:#ffea00;}.cls-11{fill:none;}.cls-12{fill:#388e3c;}.cls-13{fill:#689f38;}</style></defs>
+        <path class="cls-1" d="M105.3,83.05c-3-4.62-7.9-9.18-7.37-15.12.09-1,.4-2.84.63-6.12,0,0,.17-4.29.17-7.67A28.89,28.89,0,0,0,70,25.39h-.18A28.89,28.89,0,0,0,41,54.14c0,3.38.17,7.67.17,7.67.22,3.28.54,5.11.63,6.13.52,5.94-4.36,10.51-7.37,15.13-7.76,11.87-4.94,26.74-4.25,30.37.74,3.89,2.31,11.63,8.5,18.63,10.32,11.64,26.7,11.91,30,12,.79,0,1.56,0,2.35,0,3.3-.09,19.68-.36,30-12,6.19-7,7.76-14.74,8.5-18.62C110.24,109.79,113.05,94.93,105.3,83.05Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-2" d="M106.5,84.76c-2.91-5.38-9.07-13-8.53-16.56,0-.19,0-.22.07-.37h0c0-.14.12-.61.12-.66,1.61-10.45.42-16.85.42-16.85C98,47.26,96.5,39.59,90.41,33.5h0a32,32,0,0,0-14-7.43L76.33,26c-.49-.1-1.13-.21-1.87-.32l-.55-.07-.52-.06-.31,0-.73-.08c-.84-.06-1.69-.08-2.48-.07s-1.64,0-2.48.07l-.73.08-.31,0-.52.06-.55.07c-.74.11-1.38.22-1.87.32l-.12.07a32,32,0,0,0-14,7.43h0c-6.09,6.09-7.61,13.76-8.18,16.82,0,0-1.18,6.4.42,16.85,0,0,.09.51.12.66h0c0,.15,0,.18.07.37.54,3.51-5.62,11.17-8.53,16.56a35.35,35.35,0,0,0-4.07,15.37,76.21,76.21,0,0,0,18.95-5.76,76.64,76.64,0,0,0,8.63-4.75,58,58,0,0,0,7.11-5.2c4-3.5,5.36-4.59,6-5,.66.43,2,1.53,6,5A58,58,0,0,0,83,89.63a71.28,71.28,0,0,0,27.57,10.51A35.34,35.34,0,0,0,106.5,84.76Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-3" d="M109.83,96.81a27.71,27.71,0,0,0-.71-3.58A74.11,74.11,0,0,1,76.28,76.82l.8-15.4-7.24,9-7.23-9,.8,15.38A74.69,74.69,0,0,1,30.58,93.24a20.86,20.86,0,0,0-1,6.81,73.26,73.26,0,0,0,18.48-5.68,75.84,75.84,0,0,0,8.63-4.75,58,58,0,0,0,7.11-5.2h0l6-5,5.61,4.65.42.36A58,58,0,0,0,83,89.64a80.48,80.48,0,0,0,8.63,4.75A72.77,72.77,0,0,0,110.06,100,27.7,27.7,0,0,0,109.83,96.81Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-4" d="M29.11,100.65v-.58a21.38,21.38,0,0,1,1-7l.09-.27.28-.06A74.2,74.2,0,0,0,62.9,76.59L62,59.91l7.81,9.74,7.82-9.76L76.79,76.6a73.6,73.6,0,0,0,32.44,16.14l.3.06.08.29a28.31,28.31,0,0,1,.72,3.65h0a28.38,28.38,0,0,1,.23,3.29v.6l-.59-.1a73.46,73.46,0,0,1-18.57-5.69,81.24,81.24,0,0,1-8.68-4.78,59.26,59.26,0,0,1-7.17-5.25l-.42-.36-5.29-4.38L63.4,85.42h0A60.85,60.85,0,0,1,57,90a75.94,75.94,0,0,1-8.68,4.78,74,74,0,0,1-18.6,5.72Zm1.86-7a20.36,20.36,0,0,0-.88,5.79,72.77,72.77,0,0,0,17.77-5.54,75,75,0,0,0,8.57-4.72,58,58,0,0,0,7-5.15l.73-.63v0l5.64-4.68,6.36,5.28a58.27,58.27,0,0,0,7,5.16,80.3,80.3,0,0,0,8.57,4.72,72.28,72.28,0,0,0,17.72,5.51c0-.87-.1-1.73-.21-2.57h0a27.19,27.19,0,0,0-.62-3.22A74.59,74.59,0,0,1,76,77.2L75.77,77l.73-14.1-6.66,8.31L63.19,63,63.92,77l-.19.16A75.2,75.2,0,0,1,31,93.67Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-3" d="M29.82,96.88a27.71,27.71,0,0,1,.71-3.58A74.11,74.11,0,0,0,63.37,76.89l5.9-7,.52,9.61-5.61,4.65-.42.36a58,58,0,0,1-7.11,5.2A80.48,80.48,0,0,1,48,94.46a72.77,72.77,0,0,1-18.44,5.65A27.7,27.7,0,0,1,29.82,96.88Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-4" d="M29.09,100.71v-.6a28.21,28.21,0,0,1,.23-3.29h0A28.14,28.14,0,0,1,30,93.17l.08-.29.3-.06A73.63,73.63,0,0,0,63,76.51l6.66-7.91.61,11.12L64.1,84.88a59.07,59.07,0,0,1-7.17,5.25,80.88,80.88,0,0,1-8.68,4.78,73.46,73.46,0,0,1-18.57,5.69Zm1.23-3.76c-.11.85-.18,1.71-.21,2.57A72.2,72.2,0,0,0,47.83,94a79.58,79.58,0,0,0,8.57-4.72,58,58,0,0,0,7-5.15l.42-.36,5.43-4.5-.44-8.1-5.09,6A74.54,74.54,0,0,1,30.94,93.72a27.34,27.34,0,0,0-.62,3.22Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-5" d="M59.62,81.66a2.61,2.61,0,0,1,1.37,3,.93.93,0,0,0,1-.31,2.27,2.27,0,0,0,.09-1,2.25,2.25,0,0,0-.49-1.11,1.76,1.76,0,0,0-.94-.66A1.64,1.64,0,0,0,59.62,81.66Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-5" d="M58.66,85.83A4.85,4.85,0,0,1,58.2,84a2.9,2.9,0,0,1,.28-1.24,2.94,2.94,0,0,1,1.11-1.23,2.19,2.19,0,0,0-1.08.32,2.33,2.33,0,0,0-1,2.3A2.47,2.47,0,0,0,58.66,85.83Z" transform="translate(-29.09 -25.36)"/>
+        <path class="cls-5" d="M61.72,84.84a4.92,4.92,0,0,1-2,.25,4.87,4.87,0,0,1-1.24-.26,3.32,3.32,0,0,0,.42,1.09,2.3,2.3,0,0,0,1,.16,2.18,2.18,0,0,0,.68-.17A2.23,2.23,0,0,0,61.72,84.84Z" transform="translate(-29.09 -25.36)"/>
+        <circle class="cls-6" cx="40.74" cy="33.16" r="19.74"/>
+        <path class="cls-4" d="M69.82,78.75A20.24,20.24,0,1,1,90.06,58.51,20.26,20.26,0,0,1,69.82,78.75Zm0-39.48A19.24,19.24,0,1,0,89.06,58.51,19.26,19.26,0,0,0,69.82,39.27Z" transform="translate(-29.09 -25.36)"/>
+        <path d="M69.74,38.78c-10.57,0-19.13,7.38-19.13,16.49,0,.37,0,.74.06,1.1C59.6,54,66.59,49.46,69.79,43.77,73,49.39,80,53.92,88.82,56.21c0-.32.06-.63.06-1C88.88,46.16,80.31,38.78,69.74,38.78Z" transform="translate(-29.09 -25.36)"/>
+    `;
+
+    // --- 🪄 終極鏡像疊加 (CSS Absolute Overlap) ---
+    // 使用最傳統、最可靠的絕對定位重疊，加上水平翻轉，確保合成一個完整的無臉娃娃。
+    const fullFacelessSVG = `
+        <div style="position: relative; width: 100%; height: 100%;">
+            <svg style="position: absolute; top:0; left:0; width:100%; height:100%;" viewBox="0 0 81.53 118.71">${cleanedSVGPaths}</svg>
+            <svg style="position: absolute; top:0; left:0; width:100%; height:100%; transform: scaleX(-1);" viewBox="0 0 81.53 118.71">${cleanedSVGPaths}</svg>
+        </div>
+    `;
+
+    // --- 遊戲邏輯 ---
+    let roundNum = 1;
+    let currentLayer = 0;
+    let targetLayers = 0; 
+    let isAnimating = false;
+
+    const uiRound = document.getElementById('ui-round');
+    const doll = document.getElementById('doll');
+    const dollTop = document.getElementById('doll-top');
+    const dollBottom = document.getElementById('doll-bottom');
+    const innerContent = document.getElementById('inner-content');
+    const btnOpen = document.getElementById('btn-open');
+    const btnStop = document.getElementById('btn-stop');
+    const overlay = document.getElementById('overlay');
+    const resultTitle = document.getElementById('result-title');
+    const resultDesc = document.getElementById('result-desc');
+    const btnNext = document.getElementById('btn-next');
+
+    function initRound() {
+        targetLayers = Math.floor(Math.random() * 16); 
+        currentLayer = 0;
+        isAnimating = false;
+        uiRound.innerText = roundNum;
+        
+        // 注入完整的無臉 SVG 結構
+        dollTop.innerHTML = fullFacelessSVG;
+        dollBottom.innerHTML = fullFacelessSVG;
+        
+        doll.classList.remove('paused', 'anim-open-lid', 'anim-xray');
+        innerContent.innerHTML = ''; 
+        btnOpen.disabled = false;
+        btnStop.disabled = false;
+        overlay.classList.remove('show');
+    }
+
+    btnOpen.addEventListener('click', () => {
+        if (isAnimating) return;
+        isAnimating = true;
+        lockButtons();
+        doll.classList.add('paused'); 
+
+        const hasInnerDoll = (currentLayer < targetLayers);
+
+        if (hasInnerDoll) {
+            innerContent.innerHTML = fullFacelessSVG; 
+            doll.classList.add('anim-open-lid'); 
+
+            setTimeout(() => {
+                currentLayer++;
+                dollTop.innerHTML = ''; dollBottom.innerHTML = ''; 
+                innerContent.classList.add('anim-grow');
+                
+                setTimeout(() => {
+                    doll.classList.remove('anim-open-lid');
+                    innerContent.classList.remove('anim-grow');
+                    dollTop.innerHTML = fullFacelessSVG;
+                    dollBottom.innerHTML = fullFacelessSVG;
+                    innerContent.innerHTML = '';
+                    doll.classList.remove('paused'); 
+                    unlockButtons();
+                    isAnimating = false;
+                }, 600); 
+            }, 1200); 
+
+        } else {
+            innerContent.innerHTML = `<div class="empty-mark">❌</div>`;
+            doll.classList.add('anim-open-lid');
+            setTimeout(() => { showResult(false, 'TOO GREEDY!', `It was empty! (Total: ${targetLayers} layers)`); }, 1200);
+        }
+    });
+
+    btnStop.addEventListener('click', () => {
+        if (isAnimating) return;
+        isAnimating = true;
+        lockButtons();
+        doll.classList.add('paused'); 
+
+        const hasInnerDoll = (currentLayer < targetLayers);
+
+        if (hasInnerDoll) {
+            innerContent.innerHTML = fullFacelessSVG;
+            doll.classList.add('anim-xray');
+            setTimeout(() => { showResult(false, 'STOPPED TOO EARLY!', `X-Ray shows there is still a doll inside!<br>(Total: ${targetLayers} layers)`); }, 2000);
+
+        } else {
+            innerContent.innerHTML = `<div class="empty-mark">❌</div>`;
+            doll.classList.add('anim-xray');
+            setTimeout(() => { showResult(true, 'PERFECT GUESS!', `X-Ray confirms it's empty. You won!<br>(Total: ${targetLayers} layers)`); }, 2000);
+        }
+    });
+
+    function lockButtons() { btnOpen.disabled = true; btnStop.disabled = true; }
+    function unlockButtons() { btnOpen.disabled = false; btnStop.disabled = false; }
+    function showResult(isWin, title, desc) {
+        resultTitle.innerText = isWin ? 'WIN!' : 'LOSE!';
+        resultTitle.className = 'result-title ' + (isWin ? 'win-text' : 'lose-text');
+        resultDesc.innerHTML = `<strong>${title}</strong><br>${desc}`;
+        overlay.classList.add('show');
+    }
+
+    btnNext.addEventListener('click', () => { roundNum++; initRound(); });
+
+    initRound();
+
+</script>
+</body>
+</html>
